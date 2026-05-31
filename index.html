@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Venting Machine: Idle Lumberjack</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='0.9em' font-size='90'>🌲</text></svg>">    <style>
+        body {
+            background: #121214;
+            color: #e4e4e7;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            user-select: none;
+            overflow: hidden;
+        }
+
+        #click-zone {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1;
+        }
+
+        #game-box {
+            width: 90vw;
+            max-width: 300px;
+            aspect-ratio: 1 / 1;
+            border: 4px solid #3f3f46;
+            background: #18181b;
+            position: relative;
+            box-sizing: border-box;
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .hud-row-1 {
+            fill: #38bdf8;
+            font-size: 14px;
+            font-weight: bold;
+            font-family: inherit;
+            text-anchor: middle;
+        }
+
+        .hud-row-2 {
+            fill: #a1a1aa;
+            font-size: 11px;
+            font-family: inherit;
+        }
+
+        /* 🪓 STICKMAN SWING/PUSH MOTION */
+        #arms-and-axe {
+            transform-origin: 110px 150px;
+            transition: transform 0.04s ease-out;
+        }
+        .swinging #arms-and-axe {
+            transform: rotate(35deg);
+        }
+
+        /* DYNAMIC CLOSE-RANGE POSITIONING FOR STAGE 12 ONLY */
+        .close-range #lumberjack-body {
+            transform: translate(45px, 0);
+        }
+        /* Lock the shoulder anchor at 110px so it stays attached to the body */
+        .close-range #arms-and-axe {
+            transform-origin: 110px 150px;
+            transform: translate(45px, 0); /* Slides the 110px shoulder with the body */
+        }
+        /* Skews and lowers the right side of the arms to strike the tree trunk */
+        .close-range.swinging #arms-and-axe {
+            transform: translate(45px, 0) skewY(15deg) scaleX(1.25);
+        }
+
+        /* HIDE AXE BLADE AND SHAFT FOR BARE HANDS */
+        .no-axe #axe {
+            display: none;
+        }
+
+        /* 🌲 DYNAMIC LEAF & TRUNK FALL BREAK SYSTEM */
+        #tree-top-group {
+            transform-origin: 190px 170px;
+            transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s;
+        }
+        .tree-fallen #tree-top-group {
+            transform: rotate(45deg) translate(25px, 15px);
+            opacity: 0.3;
+        }
+
+        /* 🎛️ PROCEED BUTTON Below Ground Line */
+        #next-btn-container {
+            display: none;
+        }
+        
+        #next-btn-rect {
+            fill: #27272a;
+            stroke: #3f3f46;
+            stroke-width: 2;
+            cursor: pointer;
+            transition: fill 0.15s, stroke 0.15s;
+        }
+        
+        #next-btn-container:hover #next-btn-rect {
+            fill: #38bdf8;
+            stroke: #38bdf8;
+        }
+
+        #next-btn-text {
+            fill: white;
+            font-size: 11px;
+            font-weight: bold;
+            font-family: inherit;
+            text-anchor: middle;
+            pointer-events: none;
+        }
+        
+        #next-btn-container:hover #next-btn-text {
+            fill: #121214;
+        }
+
+        .endgame-btn #next-btn-rect {
+            stroke: #eab308;
+        }
+        .endgame-btn:hover #next-btn-rect {
+            fill: #eab308;
+            stroke: #eab308;
+        }
+
+        .ui-footer {
+            margin-top: 15px;
+            z-index: 10;
+            text-align: center;
+        }
+
+        .hint-text {
+            font-size: 11px;
+            color: #52525b;
+        }
+
+        .system-controls {
+            position: absolute;
+            bottom: 15px;
+            left: 15px;
+            z-index: 20;
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            background: #1c1917;
+            color: #a8a29e;
+            border: 2px solid #44403c;
+            padding: 6px 12px;
+            font-size: 11px;
+            cursor: pointer;
+            font-family: inherit;
+            font-weight: bold;
+            transition: background 0.15s, border-color 0.15s, color 0.15s;
+        }
+        button:hover {
+            background: #2e2a24;
+            border-color: #a8a29e;
+            color: white;
+        }
+        
+        button.danger-btn:hover {
+            background: #7f1d1d;
+            border-color: #ef4444;
+            color: white;
+        }
+
+        #confirm-modal {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(9, 9, 11, 0.85);
+            display: none; 
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal-box {
+            background: #18181b;
+            border: 2px solid #ef4444;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            line-height: 1.5;
+        }
+        .modal-msg {
+            color: #fca5a5;
+            font-weight: bold;
+            margin-bottom: 15px;
+            font-size: 13px;
+            white-space: pre-line;
+        }
+        .modal-buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+        }
+        .confirm-yes { border-color: #ef4444; color: #ef4444; }
+        .confirm-yes:hover { background: #ef4444; color: white; }
+    </style>
+</head>
+<body>
+
+    <div id="confirm-modal">
+        <div class="modal-box">
+            <div id="modal-text-content" class="modal-msg">⚠️Are you sure?⚠️</div>
+            <div class="modal-buttons">
+                <button class="confirm-yes" onclick="confirmReset(true)">Yes</button>
+                <button onclick="confirmReset(false)">No</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="click-zone" onclick="handleGlobalClick(event)">
+        <div id="game-box">
+            <svg viewBox="0 0 300 300">
+                <text x="150" y="32" id="stage-name" class="hud-row-1">Stage Loading...</text>
+                <text x="35" y="52" id="tree-hp" class="hud-row-2" text-anchor="start">Clicks Left: --</text>
+                <text x="265" y="52" id="mastery-lvl" class="hud-row-2" text-anchor="end">Tree Level: --</text>
+
+                <line x1="20" y1="220" x2="280" y2="220" stroke="#3f3f46" stroke-width="3" />
+
+                <g id="tree-container">
+                    <line x1="190" y1="220" x2="190" y2="170" stroke="#854d0e" stroke-width="8" id="tree-base" stroke-linecap="butt" />
+                    
+                    <g id="tree-top-group">
+                        <line x1="190" y1="170" x2="190" y2="85" stroke="#854d0e" stroke-width="8" id="tree-top-trunk" stroke-linecap="square" />
+                        <g id="foliage-layer"></g>
+                    </g>
+                </g>
+
+                <g id="lumberjack-body">
+                    <circle cx="110" cy="130" r="12" fill="none" stroke="#e4e4e7" stroke-width="3"/>
+                    <line x1="110" y1="142" x2="110" y2="185" stroke="#e4e4e7" stroke-width="3" />
+                    <line x1="110" y1="185" x2="95" y2="220" stroke="#e4e4e7" stroke-width="3" />
+                    <line x1="110" y1="185" x2="120" y2="220" stroke="#e4e4e7" stroke-width="3" />
+                </g>
+
+                <g id="arms-and-axe">
+                    <line x1="110" y1="150" x2="135" y2="125" stroke="#e4e4e7" stroke-width="3" />
+                    <line x1="110" y1="150" x2="138" y2="128" stroke="#e4e4e7" stroke-width="3" />
+                    <g id="axe">
+                        <line x1="125" y1="140" x2="155" y2="105" stroke="#a1a1aa" stroke-width="3" />
+                        <path d="M 148 102 L 162 95 L 168 112 L 154 114 Z" fill="#71717a" stroke="#a1a1aa" stroke-width="1" />
+                    </g>
+                </g>
+
+                <g id="next-btn-container" onclick="nextStage(event)">
+                    <rect x="20" y="245" width="260" height="34" rx="4" id="next-btn-rect" />
+                    <text x="150" y="266" id="next-btn-text">Proceed to Next Stage</text>
+                </g>
+            </svg>
+        </div>
+    </div>
+
+    <div class="ui-footer">
+        <div class="hint-text">Press <b>/</b> key or click anywhere to vent-chop.</div>
+    </div>
+
+    <div class="system-controls">
+        <button id="audio-toggle-btn" onclick="toggleAudioMute()">Sound: ON</button>
+        <button class="danger-btn" onclick="openResetPrompt(false)">Reset Progress</button>
+    </div>
+
+<script>
+    // ============================================================================
+    //    PERFORMANCE-OPTIMIZED WEB AUDIO SYNTHESIZER MODULE
+    // ============================================================================
+    const AUDIO_CONFIG = { 
+        isMuted: localStorage.getItem('vent_audioMuted') === 'true'
+    };
+
+    let audioCtx = null;
+
+    function ensureAudioContext() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function createNoiseBuffer(duration) {
+        if (!audioCtx) return null;
+        const bufferSize = audioCtx.sampleRate * duration;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+        }
+        return buffer;
+    }
+
+    function playSynthChop(stageIndex) {
+        if (AUDIO_CONFIG.isMuted) return;
+        ensureAudioContext();
+        
+        const stageNum = stageIndex + 1;
+        if (stageNum === 1) return; // Stage 1 remains silent
+
+        const ctx = audioCtx;
+        const now = ctx.currentTime;
+
+        const osc = ctx.createOscillator();
+        const oscGain = ctx.createGain();
+        osc.connect(oscGain);
+        oscGain.connect(ctx.destination);
+
+        const noiseSource = ctx.createBufferSource();
+        const filter = ctx.createBiquadFilter();
+        const noiseGain = ctx.createGain();
+        noiseSource.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(ctx.destination);
+
+        if (stageNum === 12) {
+            // --- STAGE 12: Bare Handed Push Sound Profile ---
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(40, now); // Starts at deep 40Hz
+            osc.frequency.exponentialRampToValueAtTime(10, now + 0.08);
+            oscGain.gain.setValueAtTime(0.9, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); // 0.08s Duration
+            osc.start(now);
+            osc.stop(now + 0.08);
+            return;
+        }
+
+        if (stageNum === 2) {
+            noiseSource.buffer = createNoiseBuffer(0.03);
+            filter.type = 'bandpass'; 
+            filter.frequency.setValueAtTime(600, now);
+            noiseGain.gain.setValueAtTime(0.4, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.03);
+
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(450, now);
+            osc.frequency.exponentialRampToValueAtTime(150, now + 0.04);
+            oscGain.gain.setValueAtTime(0.3, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.04);
+            
+            noiseSource.start(now); osc.start(now);
+            noiseSource.stop(now + 0.04); osc.stop(now + 0.04);
+        } 
+        else if (stageNum >= 3 && stageNum <= 5) {
+            noiseSource.buffer = createNoiseBuffer(0.06);
+            filter.type = 'lowpass'; 
+            filter.frequency.setValueAtTime(800, now);
+            noiseGain.gain.setValueAtTime(0.6, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.06);
+
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(250, now);
+            osc.frequency.exponentialRampToValueAtTime(80, now + 0.07);
+            oscGain.gain.setValueAtTime(0.6, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.07);
+
+            noiseSource.start(now); osc.start(now);
+            noiseSource.stop(now + 0.07); osc.stop(now + 0.07);
+        } 
+        else if (stageNum >= 6 && stageNum <= 9) {
+            noiseSource.buffer = createNoiseBuffer(0.08);
+            filter.type = 'lowpass'; 
+            filter.frequency.setValueAtTime(400, now);
+            noiseGain.gain.setValueAtTime(0.5, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.exponentialRampToValueAtTime(40, now + 0.12);
+            oscGain.gain.setValueAtTime(0.8, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+
+            noiseSource.start(now); osc.start(now);
+            noiseSource.stop(now + 0.12); osc.stop(now + 0.12);
+        } 
+        else if (stageNum >= 10) {
+            noiseSource.buffer = createNoiseBuffer(0.07);
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(300, now);
+            noiseGain.gain.setValueAtTime(0.7, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(110, now);
+            osc.frequency.exponentialRampToValueAtTime(30, now + 0.07);
+            oscGain.gain.setValueAtTime(0.8, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+            
+            noiseSource.start(now); osc.start(now);
+            noiseSource.stop(now + 0.07); osc.stop(now + 0.07);
+        }
+    }
+
+    function playSynthFall(stageIndex) {
+        if (AUDIO_CONFIG.isMuted) return;
+        ensureAudioContext();
+        
+        const stageNum = stageIndex + 1;
+        if (stageNum === 1) return;
+
+        const ctx = audioCtx;
+        const osc = ctx.createOscillator();
+        const gainNode = ctx.createGain();
+        
+        osc.connect(gainNode);
+        gainNode.connect(ctx.destination);
+        
+        const now = ctx.currentTime;
+
+        // Stage 12 uses exactly the same Magic Tree fall sweep sound
+        if (stageNum === 2) {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(350, now);
+            osc.frequency.exponentialRampToValueAtTime(100, now + 0.12);
+            gainNode.gain.setValueAtTime(0.4, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+            osc.start(now); 
+            osc.stop(now + 0.12);
+        } 
+        else if (stageNum >= 3 && stageNum <= 5) {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(280, now);
+            osc.frequency.linearRampToValueAtTime(50, now + 0.16);
+            gainNode.gain.setValueAtTime(0.5, now);
+            gainNode.gain.linearRampToValueAtTime(0.01, now + 0.16);
+            osc.start(now); 
+            osc.stop(now + 0.16);
+        } 
+        else if (stageNum >= 6 && stageNum <= 9) {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.linearRampToValueAtTime(40, now + 0.18);
+            gainNode.gain.setValueAtTime(0.6, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+            osc.start(now); 
+            osc.stop(now + 0.18);
+        } 
+        else if (stageNum === 10) {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(180, now);
+            osc.frequency.linearRampToValueAtTime(30, now + 0.18);
+            gainNode.gain.setValueAtTime(0.7, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            osc.start(now); 
+            osc.stop(now + 0.18);
+        } 
+        else if (stageNum === 11 || stageNum === 12) {
+            // --- S11 & S12 Magic Fall Sweep ---
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(800, now);
+            osc.frequency.exponentialRampToValueAtTime(2200, now + 0.25);
+            gainNode.gain.setValueAtTime(0.4, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+            osc.start(now); 
+            osc.stop(now + 0.25);
+        }
+    }
+
+    function toggleAudioMute() {
+        AUDIO_CONFIG.isMuted = !AUDIO_CONFIG.isMuted;
+        localStorage.setItem('vent_audioMuted', AUDIO_CONFIG.isMuted);
+        updateAudioButtonUI();
+    }
+
+    function updateAudioButtonUI() {
+        const btn = document.getElementById('audio-toggle-btn');
+        btn.textContent = AUDIO_CONFIG.isMuted ? "Sound: OFF" : "Sound: ON";
+    }
+
+    // ============================================================================
+    //    CORE GAME ENGINE LOGIC
+    // ============================================================================
+    const stageDatabase = [
+        { name: "Stage 1: The Training Pole", thickness: 4, color: "#a1a1aa", type: "pole", trunkY2: 85 },
+        { name: "Stage 2: Palm Tree", thickness: 7, color: "#b45309", type: "palm", leafColor: "#22c55e", trunkY2: 85 }, 
+        { name: "Stage 3: Balsa Tree", thickness: 11, color: "#d6d3d1", type: "round", leafColor: "#a3e635", trunkY2: 85 },
+        { name: "Stage 4: Willow Tree", thickness: 14, color: "#a1a1aa", type: "weeping", leafColor: "#84cc16", trunkY2: 85 },
+        { name: "Stage 5: White Pine", thickness: 18, color: "#78350f", type: "pine", leafColor: "#14532d", trunkY2: 85 },
+        { name: "Stage 6: Apple Tree", thickness: 23, color: "#57534e", type: "round", leafColor: "#16a34a", trunkY2: 85 },
+        { name: "Stage 7: Cherry Tree", thickness: 28, color: "#4c0519", type: "round", leafColor: "#f472b6", trunkY2: 85 }, 
+        { name: "Stage 8: Teak Tree", thickness: 35, color: "#78350f", type: "round", leafColor: "#15803d", trunkY2: 85 },
+        { name: "Stage 9: Maple Tree", thickness: 44, color: "#451a03", type: "round", leafColor: "#ea580c", trunkY2: 95 }, 
+        { name: "Stage 10: Oak Tree", thickness: 54, color: "#a16207", type: "wide", leafColor: "#166534", trunkY2: 108 }, 
+        { name: "Stage 11: Magic Tree", thickness: 66, color: "#3b0764", type: "wide", leafColor: "#a855f7", trunkY2: 108 },
+        // HIDDEN STAGE 12 CONFIGURATION
+        { name: "Stage 12: Bare-Handed Push", thickness: 7, color: "#b45309", type: "palm", leafColor: "#22c55e", trunkY2: 85 }
+    ];
+
+    let currentStageIndex = parseInt(localStorage.getItem('vent_stageIndex')) || 0;
+    let currentLevel = parseInt(localStorage.getItem('vent_level')) || 1; 
+    let clicksRemaining = parseInt(localStorage.getItem('vent_clicksRemaining'));
+    let stage11MaxChopsCount = parseInt(localStorage.getItem('vent_s11MaxChops')) || 0;
+
+    let keyInputBuffer = "";
+
+    function getClicksRequired(stageIndex, level) {
+        const stageNum = stageIndex + 1;
+        const maxLvl = getMaxLevelForStage(stageIndex);
+
+        // Custom Click requirements for the Hidden Stage 12
+        if (stageNum === 12) {
+            const stage12Matrix = { 1: 1000, 2: 600, 3: 300, 4: 100, 5: 40, 6: 1 };
+            return stage12Matrix[level] !== undefined ? stage12Matrix[level] : 1;
+        }
+
+        if (level >= maxLvl) {
+            return stageNum <= 9 ? 1 : 5; 
+        }
+
+        const exactMatrix = {
+            1: { 1: 100, 2: 50,  3: 20 },
+            2: { 1: 200, 2: 100, 3: 60,  4: 20 },
+            3: { 1: 250, 2: 125, 3: 60,  4: 30,  5: 15 }, 
+            4: { 1: 300, 2: 150, 3: 80,  4: 40,  5: 15 }, 
+            5: { 1: 300, 2: 150, 3: 90,  4: 50,  5: 15 }, 
+            6: { 1: 400, 2: 200, 3: 120, 4: 60,  5: 30, 6: 15 }, 
+            7: { 1: 400, 2: 200, 3: 120, 4: 60,  5: 30, 6: 15 }, 
+            8: { 1: 400, 2: 200, 3: 120, 4: 60,  5: 30, 6: 15 }, 
+            9: { 1: 400, 2: 200, 3: 120, 4: 80,  5: 40, 6: 15 }, 
+            10: { 1: 450, 2: 220, 3: 120, 4: 80,  5: 40, 6: 20, 7: 15 }, 
+            11: { 1: 500, 2: 300, 3: 150, 4: 100, 5: 60, 6: 30, 7: 15 }  
+        };
+
+        if (exactMatrix[stageNum] && exactMatrix[stageNum][level] !== undefined) {
+            return exactMatrix[stageNum][level];
+        }
+        return 15;
+    }
+
+    function getMaxLevelForStage(stageIndex) {
+        const stageNum = stageIndex + 1;
+        if (stageNum === 12) return 6; // Level 6 max for push stage
+        if (stageNum >= 4 && stageNum <= 6) return 6; 
+        if (stageNum >= 7 && stageNum <= 9) return 7;
+        if (stageNum >= 10) return 8;
+        return stageNum + 3; 
+    }
+
+    if (isNaN(clicksRemaining)) {
+        clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+    }
+
+    function handleGlobalClick(event) {
+        if (event.target.id === 'next-btn-rect' || event.target.id === 'next-btn-text' || event.target.tagName === 'BUTTON') return;
+        executeChopAction();
+    }
+
+    window.addEventListener('keydown', function(e) {
+        if (e.key === '/') {
+            e.preventDefault();
+            executeChopAction();
+            return;
+        }
+
+        if (e.key.length === 1) {
+            keyInputBuffer += e.key;
+            if (keyInputBuffer.length > 30) {
+                keyInputBuffer = keyInputBuffer.substring(keyInputBuffer.length - 30);
+            }
+
+            if (keyInputBuffer.endsWith("NEXTNEXT")) {
+                keyInputBuffer = ""; 
+                forceAdvanceStage();
+            }
+
+            // EXPLICIT TRIGGER FOR SECRET HIDDEN STAGE 12
+            // CODE 1: Type STAGE12MASTER to get Stage 12 completely Mastered!
+            if (keyInputBuffer.endsWith("STAGE12MAX")) {
+                keyInputBuffer = "";
+                currentStageIndex = 11; 
+                currentLevel = 6;  
+                clicksRemaining = 0; 
+                
+                document.getElementById('click-zone').classList.add('tree-fallen');
+                saveProgress();
+                updateUI();
+                return;
+            }
+
+            // CODE 2: Type STAGE12STAGE12 to start fresh at Level 1
+            if (keyInputBuffer.endsWith("STAGE12STAGE12")) {
+                keyInputBuffer = "";
+                currentStageIndex = 11; 
+                currentLevel = 1; 
+                clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+                document.getElementById('click-zone').classList.remove('tree-fallen');
+                saveProgress();
+                updateUI();
+                return;
+            }
+
+            let stageWarpMatch = keyInputBuffer.match(/STAGE(\d+)STAGE(\d+)$/);
+            if (stageWarpMatch) {
+                let num1 = parseInt(stageWarpMatch[1]);
+                let num2 = parseInt(stageWarpMatch[2]);
+                if (num1 === num2 && num1 >= 1 && num1 <= 11) {
+                    keyInputBuffer = ""; 
+                    warpToStageMasterLevel(num1);
+                }
+            }
+        }
+    });
+
+    function forceAdvanceStage() {
+        const maxLvl = getMaxLevelForStage(currentStageIndex);
+        if (currentStageIndex === 10 && currentLevel === maxLvl) {
+            stage11MaxChopsCount = 100; 
+        } else {
+            currentStageIndex++;
+            // Block natural progression loop from crossing into Stage 12 automatically
+            if (currentStageIndex >= 11) {
+                currentStageIndex = 10;
+            }
+            currentLevel = 1;
+        }
+        clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+        document.getElementById('click-zone').classList.remove('tree-fallen');
+        saveProgress();
+        updateUI();
+    }
+
+    function warpToStageMasterLevel(stageNumber) {
+        currentStageIndex = stageNumber - 1; 
+        // If loading stage 12 via the code, start cleanly at level 1
+        currentLevel = (stageNumber === 12) ? 1 : getMaxLevelForStage(currentStageIndex); 
+        clicksRemaining = getClicksRequired(currentStageIndex, currentLevel); 
+        if (currentStageIndex === 10) {
+            stage11MaxChopsCount = 0; 
+        }
+        document.getElementById('click-zone').classList.remove('tree-fallen');
+        saveProgress();
+        updateUI();
+    }
+
+    function executeChopAction() {
+        const zone = document.getElementById('click-zone');
+        const maxLvl = getMaxLevelForStage(currentStageIndex);
+
+        if (zone.classList.contains('tree-fallen')) {
+            zone.classList.remove('tree-fallen');
+            clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+            updateUI();
+            return;
+        }
+
+        const isFinalChop = (clicksRemaining === 1);
+
+        if (isFinalChop) {
+            playSynthFall(currentStageIndex);
+        } else {
+            playSynthChop(currentStageIndex);
+        }
+
+        zone.classList.add('swinging');
+        setTimeout(() => zone.classList.remove('swinging'), 60);
+
+        clicksRemaining--;
+
+        if (clicksRemaining <= 0) {
+            clicksRemaining = 0;
+            zone.classList.add('tree-fallen');
+            
+            if (currentLevel < maxLvl) {
+                currentLevel++;
+                setTimeout(() => {
+                    zone.classList.remove('tree-fallen');
+                    clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+                    updateUI();
+                    saveProgress();
+                }, 200); 
+            } else if (currentStageIndex === 10 && currentLevel === maxLvl) {
+                if (stage11MaxChopsCount < 100) {
+                    stage11MaxChopsCount++;
+                }
+            }
+        }
+        
+        saveProgress();
+        updateUI();
+    }
+
+    function nextStage(event) {
+        if (event) event.stopPropagation();
+        const maxLvl = getMaxLevelForStage(currentStageIndex);
+        
+        if (currentStageIndex === 10 && currentLevel === maxLvl && stage11MaxChopsCount >= 100) {
+            openResetPrompt(true);
+            return;
+        }
+
+        // Keep normal forward progression limited to Stage 11
+        if (currentStageIndex === 11) return;
+
+        currentStageIndex++;
+        if (currentStageIndex >= 11) {
+            currentStageIndex = 10;
+            return;
+        }
+        
+        currentLevel = 1;
+        clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+        document.getElementById('click-zone').classList.remove('tree-fallen');
+        
+        saveProgress();
+        updateUI();
+    }
+
+    function openResetPrompt(isVictoryPrompt = false) {
+        const textElement = document.getElementById('modal-text-content');
+        if (isVictoryPrompt) {
+            textElement.textContent = "All database trees felled. 🎉\nReset your progress?";
+        } else {
+            textElement.textContent = "⚠️Are you sure?⚠️";
+        }
+        document.getElementById('confirm-modal').style.display = 'flex';
+    }
+
+    function confirmReset(shouldReset) {
+        document.getElementById('confirm-modal').style.display = 'none';
+        if (shouldReset) {
+            localStorage.clear();
+            currentStageIndex = 0;
+            currentLevel = 1;
+            stage11MaxChopsCount = 0;
+            clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+            document.getElementById('click-zone').classList.remove('tree-fallen');
+            updateUI();
+        }
+    }
+
+    function saveProgress() {
+        localStorage.setItem('vent_stageIndex', currentStageIndex);
+        localStorage.setItem('vent_level', currentLevel);
+        localStorage.setItem('vent_clicksRemaining', clicksRemaining);
+        localStorage.setItem('vent_s11MaxChops', stage11MaxChopsCount);
+    }
+
+    function updateUI() {
+        const data = stageDatabase[currentStageIndex];
+        const maxLvl = getMaxLevelForStage(currentStageIndex);
+        const isMaxLevel = currentLevel === maxLvl;
+        const targetTotal = getClicksRequired(currentStageIndex, currentLevel);
+        const zone = document.getElementById('click-zone');
+
+        document.getElementById('stage-name').textContent = data.name;
+        document.getElementById('tree-hp').textContent = `Clicks Left: ${clicksRemaining} / ${targetTotal}`;
+        
+        if (currentStageIndex === 11) {
+            document.getElementById('mastery-lvl').textContent = isMaxLevel ? "Mastery: MAX" : `Level: ${currentLevel}/${maxLvl}`;
+            // Dynamically alter layout: slide stickman closer and drop his axe
+            zone.classList.add('close-range', 'no-axe');
+        } else {
+            document.getElementById('mastery-lvl').textContent = isMaxLevel ? "Mastery: MAX" : `Level: ${currentLevel}/${maxLvl - 1}`;
+            zone.classList.remove('close-range', 'no-axe');
+        }
+
+        const baseTrunk = document.getElementById('tree-base');
+        const topTrunk = document.getElementById('tree-top-trunk');
+        
+        baseTrunk.style.strokeWidth = data.thickness;
+        baseTrunk.style.stroke = data.color;
+        topTrunk.style.strokeWidth = data.thickness;
+        topTrunk.style.stroke = data.color;
+
+        topTrunk.setAttribute("y2", data.trunkY2 || 85);
+
+        const foliageLayer = document.getElementById('foliage-layer');
+        foliageLayer.innerHTML = ""; 
+
+        if (data.type === "round") {
+            let radius = Math.min(22, 12 + data.thickness / 4);
+            foliageLayer.innerHTML = `<circle cx="190" cy="80" r="${radius}" fill="${data.leafColor}" opacity="0.85"/>`;
+        } else if (data.type === "palm") {
+            foliageLayer.innerHTML = `
+                <path d="M190,85 Q165,75 155,85 Q165,90 190,85" fill="${data.leafColor}" opacity="0.85"/>
+                <path d="M190,85 Q215,75 225,85 Q215,90 190,85" fill="${data.leafColor}" opacity="0.85"/>
+                <path d="M190,85 Q190,60 175,65 Q185,75 190,85" fill="${data.leafColor}" opacity="0.85"/>
+                <path d="M190,85 Q190,60 205,65 Q195,75 190,85" fill="${data.leafColor}" opacity="0.85"/>
+            `;
+        } else if (data.type === "weeping") {
+            let rX = Math.min(25, 12 + data.thickness / 3);
+            foliageLayer.innerHTML = `
+                <ellipse cx="190" cy="80" rx="${rX}" ry="14" fill="${data.leafColor}" opacity="0.85"/>
+                <line x1="${190 - rX + 4}" y1="80" x2="${190 - rX + 4}" y2="105" stroke="${data.leafColor}" stroke-width="2" opacity="0.75"/>
+                <line x1="${190 + rX - 4}" y1="80" x2="${190 + rX - 4}" y2="105" stroke="${data.leafColor}" stroke-width="2" opacity="0.75"/>
+            `;
+        } else if (data.type === "pine") {
+            let spread = Math.min(25, 12 + data.thickness / 3);
+            foliageLayer.innerHTML = `
+                <polygon points="190,58 ${190 - spread},88 ${190 + spread},88" fill="${data.leafColor}" opacity="0.85"/>
+                <polygon points="190,75 ${183 - spread},105 ${197 + spread},105" fill="${data.leafColor}" opacity="0.85"/>
+            `;
+        } else if (data.type === "wide") {
+            let widthBound = Math.min(35, 15 + data.thickness / 2);
+            foliageLayer.innerHTML = `
+                <ellipse cx="190" cy="92" rx="${widthBound}" ry="18" fill="${data.leafColor}" opacity="0.88"/>
+                <circle cx="${190 - widthBound/2}" cy="84" r="14" fill="${data.leafColor}" opacity="0.88"/>
+                <circle cx="${190 + widthBound/2}" cy="84" r="14" fill="${data.leafColor}" opacity="0.88"/>
+            `;
+        }
+
+        const nextBtn = document.getElementById('next-btn-container');
+        const nextBtnText = document.getElementById('next-btn-text');
+
+        // Stage 12 doesn't use the normal "Next Stage" proceed footer button
+        if (isMaxLevel && currentStageIndex !== 11) {
+            nextBtn.style.display = 'block';
+            if (currentStageIndex === 10 && stage11MaxChopsCount >= 100) {
+                nextBtn.classList.add('endgame-btn');
+                nextBtnText.textContent = "All database trees felled. 🪵";
+            } else {
+                nextBtn.classList.remove('endgame-btn');
+                nextBtnText.textContent = "Proceed to Next Stage";
+            }
+        } else {
+            nextBtn.style.display = 'none';
+        }
+
+        if (clicksRemaining === 0) {
+            document.getElementById('click-zone').classList.add('tree-fallen');
+        } else {
+            document.getElementById('click-zone').classList.remove('tree-fallen');
+        }
+        
+        updateAudioButtonUI();
+    }
+
+    // Expose functions globally for testing
+    window.playSynthChop = playSynthChop;
+    window.playSynthFall = playSynthFall;
+
+    updateUI();
+</script>
+</body>
+</html>
