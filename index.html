@@ -223,11 +223,12 @@
         <div class="modal-box">
             <div id="modal-text-content" class="modal-msg">⚠️Are you sure?⚠️</div>
             <div class="modal-buttons">
-                <button class="confirm-yes" onclick="confirmReset(true)">Yes</button>
-                <button onclick="confirmReset(false)">No</button>
+                <button class="confirm-yes" id="modal-yes-btn" onclick="confirmReset(true)">Yes</button>
+                <button id="modal-no-btn" onclick="confirmReset(false)">No</button>
             </div>
         </div>
     </div>
+
 
     <div id="click-zone" onclick="handleGlobalClick(event)">
         <div id="game-box">
@@ -275,9 +276,11 @@
         <div class="hint-text">Press <b>/</b> key or click anywhere to vent-chop.</div>
     </div>
 
-    <div class="system-controls">
+   <div class="system-controls">
         <button id="audio-toggle-btn" onclick="toggleAudioMute()">Sound: ON</button>
+        <button class="warn-btn" onclick="openSkipPrompt()">Skip</button>
         <button class="danger-btn" onclick="openResetPrompt(false)">Reset Progress</button>
+        <input type="text" id="mobile-cheat" placeholder="CODE" oninput="bridgeCheat(this)" style="width:50px; background:#09090b; border:1px solid #3f3f46; color:#38bdf8; font-family:inherit; font-size:11px; text-align:center; padding:4px; text-transform:uppercase;">
     </div>
 
 <script>
@@ -289,15 +292,35 @@
     };
 
     let audioCtx = null;
+    let currentModalAction = null;
+    let isAudioUnlocked = false; // Audio fix
 
     function ensureAudioContext() {
         if (!audioCtx) {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         }
-        if (audioCtx.state === 'suspended') {
-            audioCtx.resume();
+        if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(err => console.log("Audio resume pending user touch:", err));
         }
     }
+
+    // Comprehensive Mobile Audio Fix
+    function unlockSafariAudio() {
+    ensureAudioContext(); // Make sure context exists
+    
+    // 1. Immediately request the resume
+    audioCtx.resume();
+
+    // 2. IMMEDIATELY mark it unlocked and rip off the listeners 
+    // without waiting for the promise. This guarantees iOS approves the removal.
+    isAudioUnlocked = true;
+    window.removeEventListener('touchstart', unlockSafariAudio, true);
+    window.removeEventListener('touchend', unlockSafariAudio, true);
+    window.removeEventListener('click', unlockSafariAudio, true);
+}
+    window.addEventListener('touchstart', unlockSafariAudio, true);
+    window.addEventListener('touchend', unlockSafariAudio, true);
+    window.addEventListener('click', unlockSafariAudio, true);
 
     function createNoiseBuffer(duration) {
         if (!audioCtx) return null;
@@ -333,12 +356,12 @@
         noiseGain.connect(ctx.destination);
 
         if (stageNum === 12) {
-            // --- STAGE 12: Bare Handed Push Sound Profile ---
+            // --- STAGE 12 ---
             osc.type = 'sine';
-            osc.frequency.setValueAtTime(40, now); // Starts at deep 40Hz
+            osc.frequency.setValueAtTime(60, now); 
             osc.frequency.exponentialRampToValueAtTime(10, now + 0.08);
-            oscGain.gain.setValueAtTime(0.9, now);
-            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); // 0.08s Duration
+            oscGain.gain.setValueAtTime(0.7, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); 
             osc.start(now);
             osc.stop(now + 0.08);
             return;
@@ -415,7 +438,6 @@
         ensureAudioContext();
         
         const stageNum = stageIndex + 1;
-        if (stageNum === 1) return;
 
         const ctx = audioCtx;
         const osc = ctx.createOscillator();
@@ -426,8 +448,16 @@
         
         const now = ctx.currentTime;
 
-        // Stage 12 uses exactly the same Magic Tree fall sweep sound
-        if (stageNum === 2) {
+        // Stage 1: Training Pole short low thud
+        if (stageNum === 1) {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(149, now); 
+            gainNode.gain.setValueAtTime(0.4, now);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.04); 
+            osc.start(now); 
+            osc.stop(now + 0.04); 
+        }
+        else if (stageNum === 2) {
             osc.type = 'triangle';
             osc.frequency.setValueAtTime(350, now);
             osc.frequency.exponentialRampToValueAtTime(100, now + 0.12);
@@ -527,7 +557,7 @@
         }
 
         const exactMatrix = {
-            1: { 1: 100, 2: 50,  3: 20 },
+            1: { 1: 50, 2: 20,  3: 5 },
             2: { 1: 200, 2: 100, 3: 60,  4: 20 },
             3: { 1: 250, 2: 125, 3: 60,  4: 30,  5: 15 }, 
             4: { 1: 300, 2: 150, 3: 80,  4: 40,  5: 15 }, 
@@ -623,10 +653,9 @@
     function forceAdvanceStage() {
         const maxLvl = getMaxLevelForStage(currentStageIndex);
         if (currentStageIndex === 10 && currentLevel === maxLvl) {
-            stage11MaxChopsCount = 100; 
+            stage11MaxChopsCount = 20; 
         } else {
             currentStageIndex++;
-            // Block natural progression loop from crossing into Stage 12 automatically
             if (currentStageIndex >= 11) {
                 currentStageIndex = 10;
             }
@@ -640,7 +669,6 @@
 
     function warpToStageMasterLevel(stageNumber) {
         currentStageIndex = stageNumber - 1; 
-        // If loading stage 12 via the code, start cleanly at level 1
         currentLevel = (stageNumber === 12) ? 1 : getMaxLevelForStage(currentStageIndex); 
         clicksRemaining = getClicksRequired(currentStageIndex, currentLevel); 
         if (currentStageIndex === 10) {
@@ -688,7 +716,7 @@
                     saveProgress();
                 }, 200); 
             } else if (currentStageIndex === 10 && currentLevel === maxLvl) {
-                if (stage11MaxChopsCount < 100) {
+                if (stage11MaxChopsCount < 20) {
                     stage11MaxChopsCount++;
                 }
             }
@@ -702,12 +730,11 @@
         if (event) event.stopPropagation();
         const maxLvl = getMaxLevelForStage(currentStageIndex);
         
-        if (currentStageIndex === 10 && currentLevel === maxLvl && stage11MaxChopsCount >= 100) {
+        if (currentStageIndex === 10 && currentLevel === maxLvl && stage11MaxChopsCount >= 20) {
             openResetPrompt(true);
             return;
         }
 
-        // Keep normal forward progression limited to Stage 11
         if (currentStageIndex === 11) return;
 
         currentStageIndex++;
@@ -724,13 +751,171 @@
         updateUI();
     }
 
+    function openModal(message, targetAction) {
+        const textElement = document.getElementById('modal-text-content');
+        const yesBtn = document.getElementById('modal-yes-btn');
+        const noBtn = document.getElementById('modal-no-btn');
+        
+        textElement.textContent = message;
+        currentModalAction = targetAction;
+
+        yesBtn.onclick = function() {
+            document.getElementById('confirm-modal').style.display = 'none';
+            if (currentModalAction) currentModalAction();
+        };
+
+        noBtn.onclick = function() {
+            document.getElementById('confirm-modal').style.display = 'none';
+        };
+
+        document.getElementById('confirm-modal').style.display = 'flex';
+    }
+
     function openResetPrompt(isVictoryPrompt = false) {
         const textElement = document.getElementById('modal-text-content');
+        const yesBtn = document.getElementById('modal-yes-btn');
+        const noBtn = document.getElementById('modal-no-btn');
+        
+        if (yesBtn) yesBtn.textContent = "Yes";
+        if (noBtn) noBtn.style.display = 'inline-block';
+
         if (isVictoryPrompt) {
             textElement.textContent = "All database trees felled. 🎉\nReset your progress?";
+            
+            if (yesBtn) yesBtn.setAttribute("onclick", "confirmVictoryChoice(true)");
+            if (noBtn) noBtn.setAttribute("onclick", "confirmVictoryChoice(false)");
         } else {
             textElement.textContent = "⚠️Are you sure?⚠️";
+            
+            if (yesBtn) yesBtn.setAttribute("onclick", "confirmReset(true)");
+            if (noBtn) noBtn.setAttribute("onclick", "confirmReset(false)");
         }
+        document.getElementById('confirm-modal').style.display = 'flex';
+    }
+
+    // --- LOOP 1: STANDARD RESET OPTIONS ---
+    function confirmReset(shouldReset) {
+        if (shouldReset) {
+            executeHardDataReset();
+        } else {
+            closeResetModalCleanly();
+        }
+    }
+
+    // --- LOOP 2: EXCLUSIVE VICTORY BRANCH ---
+    function confirmVictoryChoice(shouldReset) {
+        const textElement = document.getElementById('modal-text-content');
+        const yesBtn = document.getElementById('modal-yes-btn');
+        const noBtn = document.getElementById('modal-no-btn');
+
+        // Handling response to: "Reset your progress?"
+        if (textElement.textContent.includes("All database trees felled")) {
+            if (shouldReset) {
+                executeHardDataReset();
+            } else {
+                // Press NO -> Change screen to Stage 12 offer!
+                textElement.textContent = "✨Are you sure?✨";
+            }
+            return;
+        }
+
+        if (textElement.textContent === "✨Are you sure?✨") {
+            if (shouldReset) {
+                // Press YES -> Lock state data and show Unlock message
+                textElement.innerHTML = "💪 Power Unlocked! 🎉";
+                
+                if (noBtn) noBtn.style.display = 'none'; 
+                if (yesBtn) {
+                    yesBtn.textContent = "OK";
+                    yesBtn.setAttribute("onclick", "confirmVictoryChoice('final_close')");
+                }
+                
+                // Backend Stage 12 configuration loading
+                currentStageIndex = 11;
+                currentLevel = 1;
+                clicksRemaining = getClicksRequired(11, 1);
+                document.getElementById('click-zone').classList.remove('tree-fallen');
+                saveProgress();
+            } else {
+                // They pressed NO -> Close modal, return to Stage 11 Max
+                closeResetModalCleanly();
+            }
+            return;
+        }
+
+        if (shouldReset === 'final_close') {
+            closeResetModalCleanly();
+            updateUI();
+        }
+    }
+
+    function closeResetModalCleanly() {
+        const yesBtn = document.getElementById('modal-yes-btn');
+        const noBtn = document.getElementById('modal-no-btn');
+        
+        document.getElementById('confirm-modal').style.display = 'none';
+        
+        if (yesBtn) {
+            yesBtn.textContent = "Yes";
+            yesBtn.setAttribute("onclick", "confirmReset(true)");
+        }
+        if (noBtn) {
+            noBtn.style.display = 'inline-block';
+            noBtn.setAttribute("onclick", "confirmReset(false)");
+        }
+    }
+
+    function executeHardDataReset() {
+        localStorage.clear();
+        currentStageIndex = 0;
+        currentLevel = 1;
+        stage11MaxChopsCount = 0;
+        clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+        document.getElementById('click-zone').classList.remove('tree-fallen');
+        closeResetModalCleanly();
+        updateUI();
+    }
+
+    function executeHardDataReset() {
+        localStorage.clear();
+        currentStageIndex = 0;
+        currentLevel = 1;
+        stage11MaxChopsCount = 0;
+        clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+        document.getElementById('click-zone').classList.remove('tree-fallen');
+        closeResetModalCleanly();
+        updateUI();
+    }
+
+    function openSkipPrompt() {
+        const textElement = document.getElementById('modal-text-content');
+        textElement.textContent = "⚠️Are you sure?⚠️";
+        
+        const yesBtn = document.querySelector('.confirm-yes') || document.querySelector('#confirm-modal button');
+        yesBtn.onclick = function() {
+            document.getElementById('confirm-modal').style.display = 'none';
+            const maxLvl = getMaxLevelForStage(currentStageIndex);
+            
+            if (currentStageIndex === 11 && currentLevel === maxLvl) {
+                // Pick a random stage's template from index 0 to 10
+                const randomTemplate = stageDatabase[Math.floor(Math.random() * 11)];
+                
+                // Overwrite Stage 12's visuals with the random tree's visuals
+                stageDatabase[11].name = "⚠️ RANDOM CHALLENGE ⚠️";
+                stageDatabase[11].thickness = randomTemplate.thickness;
+                stageDatabase[11].color = randomTemplate.color;
+                stageDatabase[11].type = randomTemplate.type;
+                stageDatabase[11].leafColor = randomTemplate.leafColor;
+                stageDatabase[11].trunkY2 = randomTemplate.trunkY2;
+                
+                clicksRemaining = 1; // Force 1 push knockout
+            } else if (currentLevel < maxLvl) {
+                currentLevel = maxLvl; clicksRemaining = 0;
+            } else if (currentStageIndex < 11) {
+                currentStageIndex++; currentLevel = 1; clicksRemaining = getClicksRequired(currentStageIndex, currentLevel);
+            }
+            saveProgress(); updateUI();
+        };
         document.getElementById('confirm-modal').style.display = 'flex';
     }
 
@@ -753,10 +938,26 @@
         localStorage.setItem('vent_clicksRemaining', clicksRemaining);
         localStorage.setItem('vent_s11MaxChops', stage11MaxChopsCount);
     }
+    function bridgeCheat(input) {
+    const val = input.value.toUpperCase();
+    if (val === "NEXTNEXT" || val === "STAGE12MAX" || val === "STAGE12STAGE12" || val.match(/^STAGE\d+STAGE\d+$/)) {
+        if (val === "STAGE12STAGE12") {
+            currentStageIndex = 11; currentLevel = 1; clicksRemaining = getClicksRequired(11, 1);
+            document.getElementById('click-zone').classList.remove('tree-fallen'); saveProgress(); updateUI();
+        } else {
+            keyInputBuffer = val; // Overwrites your active desktop keyboard tracking variable directly
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })); // Wakes up your checker loop instantly
+        }
+        input.value = ""; input.blur(); // Automatically empty box and hide the mobile keyboard
+    }
+}
 
     function updateUI() {
-        const data = stageDatabase[currentStageIndex];
+        // If in sandbox mode, use a random tree visual skin, otherwise load the standard stage data
         const maxLvl = getMaxLevelForStage(currentStageIndex);
+        const isSandbox = (currentStageIndex === 11 && currentLevel === maxLvl && clicksRemaining === 1);
+        const visualIndex = isSandbox && window.randomTreeVisualIndex !== undefined ? window.randomTreeVisualIndex : currentStageIndex;
+        const data = stageDatabase[visualIndex];
         const isMaxLevel = currentLevel === maxLvl;
         const targetTotal = getClicksRequired(currentStageIndex, currentLevel);
         const zone = document.getElementById('click-zone');
@@ -821,12 +1022,12 @@
         const nextBtn = document.getElementById('next-btn-container');
         const nextBtnText = document.getElementById('next-btn-text');
 
-        // Stage 12 doesn't use the normal "Next Stage" proceed footer button
         if (isMaxLevel && currentStageIndex !== 11) {
             nextBtn.style.display = 'block';
-            if (currentStageIndex === 10 && stage11MaxChopsCount >= 100) {
+            if (currentStageIndex === 10 && stage11MaxChopsCount >= 20) {
                 nextBtn.classList.add('endgame-btn');
                 nextBtnText.textContent = "All database trees felled. 🪵";
+                openResetPrompt(true);
             } else {
                 nextBtn.classList.remove('endgame-btn');
                 nextBtnText.textContent = "Proceed to Next Stage";
